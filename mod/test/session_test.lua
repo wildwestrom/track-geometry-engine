@@ -299,6 +299,103 @@ do
 	letGo(t)
 end
 
+-- Ticket 02: Re-snapping a dragged track end onto another free track end, node, or cut
+-- (directly and after crossing ground), cursor state, guide PVI replacement, and staying draggable after drop.
+do
+	local startA = Ends.trackEnd(1, 0, 0, 10, 1, 0, 0.02)
+	local endOther = Ends.trackEnd(2, 600, 300, 20, -1, 0, -0.01)
+	t = editing(startA, endOther)
+	check(from(t).kind == "track" and to(t).kind == "track", "resnap session: starts track-to-track")
+	local midS = E.nodes(t.s.edit)[#E.nodes(t.s.edit)].s * 0.5
+	local freeI = assert(E.insertElevation(t.s.edit, midS))
+	assert(E.setHeight(t.s.edit, freeI, 16.5))
+
+	-- Target 1: a different free track end directly nearby (within SNAP)
+	local freeTarget = Ends.trackEnd(103, 50, 70, 24, 1, 0, -0.02)
+	-- Target 2: a node with two opposite directions (aims toward endOther at (600, 300))
+	local nodeTarget = Ends.nodeEnd(104, 120, 180, 18, {
+		{ dx = -1, dy = 0, grade = 0.03 },
+		{ dx = 1, dy = 0, grade = -0.015 },
+	})
+	-- Target 3: a track piece to cut along
+	local cutPiece = { edge = 105, node0 = 106, node1 = 107,
+		p0 = { x = -1000, y = 420, z = 12 }, t0 = { x = 2000, y = 0, z = 0 },
+		p1 = { x = 1000, y = 420, z = 12 }, t1 = { x = 2000, y = 0, z = 0 } }
+	t.others = { freeTarget, nodeTarget }
+	t.free[103], t.free[104] = true, true
+
+	-- Grab snapped Start and drag directly onto freeTarget
+	moveTo(t, 2, 1); press(t)
+	check(t.s.drag ~= nil and t.s.drag.kind == "end" and t.s.drag.i == 1, "resnap session: grabs snapped Start")
+	moveTo(t, 55, 72)
+	local cur = S.cursor(t.s)
+	check(from(t).kind == "track" and from(t).node == 103
+		and cur ~= nil and cur.state == "trackEnd" and cur.x == 50 and cur.y == 70 and cur.z == 24,
+		"resnap session: direct drag onto another free track end snaps and shows trackEnd cursor")
+
+	-- Continue in same drag directly onto nodeTarget
+	moveTo(t, 121, 181)
+	cur = S.cursor(t.s)
+	check(from(t).kind == "node" and from(t).node == 104 and from(t).dx == 1 and from(t).grade == -0.015
+		and cur ~= nil and cur.state == "trackEnd" and cur.z == 18,
+		"resnap session: snaps onto node aimed toward opposite end with trackEnd cursor")
+
+	-- Cross open ground, then snap onto cutPiece
+	t.groundZ = 6
+	moveTo(t, -100, 300)
+	check(from(t).kind == "ground" and S.cursor(t.s).state == "dragging",
+		"resnap session: crossing open ground unsnaps and shows dragging cursor")
+	t.piece = cutPiece
+	moveTo(t, 100, 422)
+	cur = S.cursor(t.s)
+	check(from(t).kind == "split" and math.abs(from(t).x - 100) < 1e-6 and from(t).y == 420
+		and from(t).dx == 1 and cur ~= nil and cur.state == "trackEnd" and cur.z == 12,
+		"resnap session: after crossing ground, snaps onto cut aimed toward opposite end with trackEnd cursor")
+	local pts = E.points(t.s.edit)
+	check(#pts == 5 and pts[2].guide and not pts[3].guide and math.abs(pts[3].z - 16.5) < 1e-9 and pts[4].guide,
+		"resnap session: replaced Start guide PVI while keeping free point and End guide PVI")
+
+	-- Release on cut: commits without asking to build and remains a draggable handle
+	letGo(t)
+	check(t.s.drag == nil and from(t).kind == "split" and asked(t, "askBuild") == 0
+		and S.cursor(t.s) ~= nil and S.cursor(t.s).state == "handle",
+		"resnap session: releasing on cut commits connection without asking to build and keeps handle cursor")
+	t.piece = nil
+	moveTo(t, 101, 421)
+	check(t.s.hit ~= nil and t.s.hit.kind == "end" and t.s.hit.i == 1,
+		"resnap session: committed cut end remains a draggable handle in horizontal mode")
+	press(t)
+	check(t.s.drag ~= nil and t.s.drag.kind == "end" and t.s.drag.i == 1,
+		"resnap session: can immediately re-grab committed track end for another drag")
+	moveTo(t, 52, 71)
+	letGo(t)
+	check(t.s.drag == nil and from(t).kind == "track" and from(t).node == 103,
+		"resnap session: second drag re-snaps onto free track end and commits")
+end
+
+-- Re-snapping End on a 0-turn straight updates drag.i as turn count changes so the same drag keeps working
+do
+	local stA = Ends.trackEnd(1, 0, 0, 10, 1, 0, 0)
+	local stB = Ends.trackEnd(2, 500, 0, 10, -1, 0, 0)
+	local stC = Ends.trackEnd(113, 450, 220, 14, -1, 0, 0.01)
+	local stD = Ends.trackEnd(114, 460, -210, 16, -1, 0, -0.01)
+	t = editing(stA, stB)
+	t.others = { stC, stD }
+	t.free[113], t.free[114] = true, true
+	check(from(t).kind == "track" and to(t).kind == "track" and E.turnCount(t.s.edit) == 0,
+		"resnap straight session: starts as 0-turn track-to-track straight")
+	moveTo(t, 499, 1); press(t)
+	check(t.s.drag ~= nil and t.s.drag.kind == "end" and t.s.drag.i == 2, "resnap straight session: grabs End at i = 2")
+	moveTo(t, 452, 221)
+	check(to(t).node == 113 and E.turnCount(t.s.edit) == 2 and t.s.drag.i == 4,
+		"resnap straight session: snaps onto off-axis track end and updates drag.i to 4")
+	moveTo(t, 461, -209)
+	check(to(t).node == 114 and E.turnCount(t.s.edit) == 2 and t.s.drag.i == 4,
+		"resnap straight session: continuing same drag re-snaps onto another track end")
+	letGo(t)
+	check(t.s.drag == nil and to(t).node == 114, "resnap straight session: commits at final track end")
+end
+
 ------------------------------------------------------------------ editing the horizontal alignment
 t = editing()
 local e = t.s.edit

@@ -1139,5 +1139,108 @@ end)()
 	check(E.turnCount(stRet) == 0 and stRet.b.node == 64
 		and #E.points(stRet) == 4 and math.abs(E.points(stRet)[3].s - stGuideS) < 1e-6,
 		"unsnap return straight: restores 0-turn straight and original guide PVI")
+
+	-- Ticket 02: Re-snapping a dragged track end onto another free track end, node, or cut
+	-- 1. Direct re-snap and ground-crossing re-snap on an s-curve (2 turns): projects neighbouring
+	--    turn from pre-drag snapshot onto new ray (>= MIN_LEG), preserves curve budgets and other turn,
+	--    aims nodes/cuts toward opposite end, and replaces moved end's guide PVI while keeping free
+	--    elevation points and opposite end's guide PVI intact.
+	local function onGuideRay(pt, en, dist)
+		return pt.guide and math.abs(pt.z - (en.z + (en.grade or 0) * dist)) < 1e-6
+	end
+	local rsA = Ends.trackEnd(71, 0, 0, 10, 1, 0, 0.02)
+	local rsB = Ends.trackEnd(72, 600, 300, 20, -1, 0, -0.01)
+	local rs = assert(E.new(rsA, rsB))
+	assert(E.dragBracket(rs, 2, true, E.polyline(rs)[2].x - 75, 0))
+	assert(E.dragBracket(rs, 3, false, E.polyline(rs)[3].x + 65, 300))
+	local budget2, budget3 = E.budget(rs, 2), E.budget(rs, 3)
+	local preTurn2, preTurn3 = E.polyline(rs)[2], E.polyline(rs)[3]
+	local rsFreeIdx = assert(E.insertElevation(rs, length(rs) * 0.5))
+	assert(E.setHeight(rs, rsFreeIdx, 17.25))
+	local endGuideBefore = E.points(rs)[4]
+
+	-- Direct re-snap of Start onto a different free track end with distinct z and grade
+	local targetFree = Ends.trackEnd(73, -50, 80, 30, 1, 0, -0.03)
+	check(E.moveEnd(rs, 1, targetFree), "resnap direct: Start snaps directly onto another free track end")
+	local rsPl = E.polyline(rs)
+	local expectedT = math.max(Ends.MIN_LEG, (preTurn2.x - targetFree.x) * targetFree.dx + (preTurn2.y - targetFree.y) * targetFree.dy)
+	check(rs.a.node == 73 and E.turnCount(rs) == 2
+		and math.abs(rsPl[2].x - (targetFree.x + expectedT * targetFree.dx)) < 1e-9
+		and math.abs(rsPl[2].y - (targetFree.y + expectedT * targetFree.dy)) < 1e-9
+		and math.abs(rsPl[3].x - preTurn3.x) + math.abs(rsPl[3].y - preTurn3.y) < 1e-9
+		and E.budget(rs, 2) == budget2 and E.budget(rs, 3) == budget3,
+		"resnap direct: neighbouring turn projects onto new ray from pre-drag snapshot; budgets and other turn preserved")
+	joinsSmoothly(rs, "resnap direct free track end")
+	local rsPts = E.points(rs)
+	check(#rsPts == 5 and not rsPts[3].guide and math.abs(rsPts[3].z - 17.25) < 1e-9
+		and onGuideRay(rsPts[2], targetFree, rsPts[2].s)
+		and onGuideRay(rsPts[4], rsB, length(rs) - rsPts[4].s),
+		"resnap direct: Start guide PVI replaced on new grade ray; free point and End guide PVI kept")
+	check(math.abs(rsPts[4].z - endGuideBefore.z) < 2.0, "resnap direct: End guide stays on End's grade ray")
+
+	-- Cross open ground in the same drag, then snap onto a node (aimed toward opposite end B at (600, 300))
+	assert(E.moveEnd(rs, 1, gnd(-100, -100, 5)))
+	check(rs.a.kind == "ground" and #E.points(rs) == 4, "resnap via ground: on ground, Start guide PVI stripped")
+	local targetNode = Ends.nodeEnd(74, 20, 120, 25, {
+		{ dx = -1, dy = 0, grade = 0.04 },
+		{ dx = 1, dy = 0, grade = -0.02 },
+	})
+	check(E.moveEnd(rs, 1, targetNode), "resnap via ground: Start snaps onto node after crossing ground")
+	check(rs.a.kind == "node" and rs.a.node == 74 and rs.a.dx == 1 and rs.a.grade == -0.02,
+		"resnap via ground: node aims toward opposite end")
+	rsPl = E.polyline(rs)
+	local nodeT = math.max(Ends.MIN_LEG, (preTurn2.x - targetNode.x) * 1 + (preTurn2.y - targetNode.y) * 0)
+	check(E.turnCount(rs) == 2
+		and math.abs(rsPl[2].x - (targetNode.x + nodeT)) < 1e-9 and math.abs(rsPl[2].y - targetNode.y) < 1e-9
+		and E.budget(rs, 2) == budget2 and E.budget(rs, 3) == budget3,
+		"resnap via ground: projects from pre-drag snapshot onto aimed node ray with budgets intact")
+	joinsSmoothly(rs, "resnap via ground onto node")
+	rsPts = E.points(rs)
+	check(#rsPts == 5 and not rsPts[3].guide and math.abs(rsPts[3].z - 17.25) < 1e-9
+		and onGuideRay(rsPts[2], rs.a, rsPts[2].s) and rsPts[4].guide,
+		"resnap via ground: fresh guide PVI on aimed node's grade ray; free point and End guide PVI kept")
+
+	-- Snap onto a cut (split) along a piece where pre-drag turn preTurn2 is behind the new end -> clamped to MIN_LEG
+	local targetSplit = { kind = "split", piece = { edge = 75 }, u = 0.4, x = preTurn2.x + 80, y = 100, z = 14,
+		dirs = { { dx = 1, dy = 0, grade = 0.015 }, { dx = -1, dy = 0, grade = -0.015 } } }
+	check(E.moveEnd(rs, 1, targetSplit), "resnap cut: Start snaps onto cut along piece")
+	check(rs.a.kind == "split" and rs.a.dx == 1 and rs.a.grade == 0.015,
+		"resnap cut: cut aims toward opposite end B")
+	rsPl = E.polyline(rs)
+	check(math.abs(rsPl[2].x - (targetSplit.x + Ends.MIN_LEG)) < 1e-9 and math.abs(rsPl[2].y - targetSplit.y) < 1e-9,
+		"resnap cut: pre-drag turn behind new end clamps to MIN_LEG along new ray")
+	joinsSmoothly(rs, "resnap cut")
+	E.dropEnd(rs)
+	check(#endHandles(rs) == 2 and rs.a.kind == "split", "resnap cut: dropEnd commits cut without locking handle")
+
+	-- 2. Re-snapping End (i == #turns) on a 0-turn straight and on a 1-turn corner (both ends headed)
+	--    re-lays via initialPis so neither end kinks, and replaces End's guide PVI.
+	local rsStraight = assert(E.new(
+		Ends.trackEnd(81, 0, 0, 10, 1, 0, 0.01),
+		Ends.trackEnd(82, 600, 0, 10, -1, 0, 0)))
+	assert(E.insertElevation(rsStraight, 300))
+	assert(E.setHeight(rsStraight, 3, 13.5))
+	local offTarget = Ends.trackEnd(83, 550, 260, 18, -1, 0, 0.025)
+	check(E.moveEnd(rsStraight, 2, offTarget), "resnap straight: End snaps onto off-axis track end")
+	check(rsStraight.b.node == 83 and E.turnCount(rsStraight) == 2,
+		"resnap straight: 0-turn straight re-lays via initialPis (s-curve)")
+	joinsSmoothly(rsStraight, "resnap straight")
+	local stPts = E.points(rsStraight)
+	check(#stPts == 5 and stPts[2].guide and not stPts[3].guide and math.abs(stPts[3].z - 13.5) < 1e-9
+		and onGuideRay(stPts[4], offTarget, length(rsStraight) - stPts[4].s),
+		"resnap straight: End guide PVI replaced on new grade ray; Start guide and free point kept")
+
+	local rsCorner = assert(E.new(
+		Ends.trackEnd(84, 0, 0, 10, 1, 0, 0.01),
+		Ends.trackEnd(85, 400, 300, 15, 0, -1, -0.01)))
+	check(E.turnCount(rsCorner) == 1 and mobility(rsCorner, 2) == "fixed", "resnap corner: starts as 1-turn fixed corner")
+	local cornerTarget = Ends.trackEnd(86, 550, 280, 22, -1, 0, 0.02)
+	check(E.moveEnd(rsCorner, 3, cornerTarget), "resnap corner: End snaps onto parallel track end")
+	check(rsCorner.b.node == 86 and E.turnCount(rsCorner) == 2,
+		"resnap corner: 1-turn corner shared with headed end re-lays via initialPis")
+	joinsSmoothly(rsCorner, "resnap corner")
+	local cPts = E.points(rsCorner)
+	check(#cPts == 4 and cPts[2].guide and onGuideRay(cPts[3], cornerTarget, length(rsCorner) - cPts[3].s),
+		"resnap corner: End guide PVI replaced on new grade ray; Start guide kept")
 end)()
 H.done()

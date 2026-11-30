@@ -10,14 +10,15 @@
 --                   both turns then slide on their rays and the track does not move (unless the
 --                   turn lands inside the curve, which then shrinks to fit).
 --   remove a turn : free turns only (removing one next to an end would kink the join).
---   move an end   : a ground end only, anywhere (at least MIN_GAP from its neighbouring turn);
---                   the turns stay, so the turn next to it still slides on the other end's ray,
---                   and the curve sizes stay with their turns. Other kinds of end stay. Moved
---                   onto track it becomes that end (a free track end, a node, a cut), heading as
---                   the second click would give it: the turn next to it goes onto its ray, and
---                   with no turn there (or one that is next to the other end's heading too) the
---                   turns are laid afresh, as a starting layout. Until it is dropped it can
---                   still move, back onto the ground too (the turns are then as they were).
+--   move an end   : either end (ground or snapped track), onto open ground (at least MIN_GAP from
+--                   its neighbouring turn) or onto track (a free track end, a node, a cut), heading
+--                   as the second click would give it. Onto open ground the turns and curve sizes
+--                   stay (except a 0-turn straight with a headed other end, which re-lays), and
+--                   any guide PVI for that end is stripped. Onto track the turn next to it goes
+--                   onto its ray (or with no turn there, or one next to the other end's heading
+--                   too, the turns are laid afresh) and its guide PVI is replaced on the new end's
+--                   grade ray. Until it is dropped, returning to where the drag started restores
+--                   the pre-drag turns, curve sizes, and guide PVI.
 --   resize a curve: drag the bracket where it starts or ends; sets that turn's curve size, up to
 --                   the room the neighbouring curves leave (tg_geometry.cornerLayouts).
 -- And the vertical profile (tg_profile) through elevation points between the ends, each kept as a
@@ -128,7 +129,7 @@ local record Edit
 end
 
 local enum HitKind
-	"end" -- a ground end: turn i (1 or the last), dragged (horizontal); point i (M.points), its height set (vertical)
+	"end" -- an end: turn i (1 or the last), dragged (horizontal); ground end point i (M.points), its height set (vertical)
 	"pi" -- a turn
 	"entry" -- the bracket where turn i's curve starts
 	"exit" -- ...or ends

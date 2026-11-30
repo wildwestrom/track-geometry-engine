@@ -56,7 +56,7 @@ local type End = ends.End
 local enum CursorState
 	"ground" -- picking: open ground
 	"trackEnd" -- picking: snapped to a free track end, a node or a point along a piece
-	"handle" -- editing: a ground end, turn or elevation point under the mouse
+	"handle" -- editing: an end, turn or elevation point under the mouse
 	"dragging" -- editing: one of those being dragged
 end
 
@@ -140,7 +140,7 @@ local record Session
 	grab : number -- grab radius for handles with no eye known (no view ray) (m)
 	ray : edits.Ray -- the mouse's last known view ray (nil: none yet): each gizmo's grab radius is measured from its eye (tg_edit.grabAt)
 	hit : edits.Hit -- what is under the mouse while editing (tg_edit.hit)
-	drag : edits.Hit -- the turn, bracket or ground end being dragged
+	drag : edits.Hit -- the turn, bracket or end being dragged
 	dragEl : ElevationDrag -- the elevation point being dragged
 	selected : integer -- the selected elevation point or ground end (tg_edit.points; the mode window sets its height)
 	selectedTurn : edits.Turn -- the selected curve's turn (picked by its badge; the mode window sets its radius or speed)
@@ -440,10 +440,10 @@ local function release(s : Session) : {Request}
 	s.drag = nil
 	if h.kind == "end" then
 		edits.dropEnd(e)
+		s.hit = h
 		local a, b = edits.ends(e)
 		local en = h.i == 1 and a or b
 		if en.kind ~= "ground" then
-			s.hit = nil
 			s.log("edit: the " .. M.handleName(h) .. " dropped on " .. ends.name(en))
 		end
 	end
@@ -479,7 +479,7 @@ local function remove(s : Session, w : World) : boolean
 	return true
 end
 
--- A ground end dragged: it becomes what the mouse snaps to, as a click picking it would (the
+-- An end dragged: it becomes what the mouse snaps to, as a click picking it would (the
 -- ground, or track there; never the other end): the edit's end moves. (Looked up again only when
 -- the mouse has moved, like the picking snap.)
 local function dragEnd(s : Session, w : World, h : edits.Hit)
@@ -515,7 +515,7 @@ local function dragTick(s : Session, w : World)
 	end
 	local h = s.drag
 	if h == nil or w.terrX == nil then return end
-	if h.kind == "end" then dragEnd(s, w, h); return end -- (a ground end: on the ground)
+	if h.kind == "end" then dragEnd(s, w, h); return end -- (an end: snaps on ground or track)
 	-- (a turn or bracket: to where it is drawn, at the track's height under the mouse)
 	local x, y = edits.mouseOnTrack(e, w.terrX, w.terrY, w.ray)
 	if h.kind == "pi" then edits.movePi(e, h.i, x, y)
