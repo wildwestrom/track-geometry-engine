@@ -95,10 +95,12 @@ local record Sampled
 	ss : {number}
 end
 
--- A ground end moved onto track and not dropped yet: which end, and the turns and elevation points
--- as they were on the ground, so the same drag can take it elsewhere or restore them on ground.
+-- An end being dragged across ground/track and not dropped yet: which end, its original track
+-- end (nil when the drag started on ground), and the pre-drag turns and elevation points, so the
+-- same drag can take it elsewhere or restore them.
 local record Held
 	first : boolean
+	origin : ends.End
 	turns : {Turn}
 	elevations : {Elevation}
 	placed : integer
@@ -301,9 +303,13 @@ local function elevationOf(a : ends.End, b : ends.End, el : Elevation, len : num
 	return el.z
 end
 
-local function copyElevations(els : {Elevation}) : {Elevation}
+local function copyElevations(els : {Elevation}, omit ?: Guide) : {Elevation}
 	local out : {Elevation} = {}
-	for k, el in ipairs(els) do out[k] = { f = el.f, z = el.z, seq = el.seq, guide = el.guide } end
+	for _, el in ipairs(els) do
+		if omit == nil or el.guide ~= omit then
+			out[#out + 1] = { f = el.f, z = el.z, seq = el.seq, guide = el.guide }
+		end
+	end
 	return out
 end
 
@@ -547,12 +553,10 @@ function M.ends(e : Edit) : ends.End, ends.End
 	return e.a, e.b
 end
 
--- Can end i (1 or the last) be dragged? A ground end can, and one moved onto track until it is
--- dropped.
+-- Can end i (1 or the last) be dragged? Both ends are draggable in horizontal mode, whether on
+-- ground or snapped to track.
 local function draggableEnd(e : Edit, i : integer) : boolean
-	local en = i == 1 and e.a or i == #e.turns and e.b or nil
-	if en == nil then return false end
-	return en.kind == "ground" or (e.held ~= nil and e.held.first == (i == 1))
+	return i == 1 or i == #e.turns
 end
 
 -- The turns, each copied (so moving one leaves the original list as it was).
@@ -562,13 +566,16 @@ local function copies(turns : {Turn}) : {Turn}
 	return out
 end
 
--- Move end i (1 or the last), a ground end, to the end `to`: the ground, or track there (a node or
--- cut is aimed at the other end), which it then is. From the turns as they were on the ground:
--- onto the ground they stay; onto track the turn next to the end goes onto its ray (where it is
--- nearest, at least MIN_LEG out), and with no turn there, or one next to the other end's heading
--- too, the turns are laid afresh (tg_ends.initialPis). The last turn index changes with the turn
--- count. false when it cannot go there: not such an end, within MIN_GAP of its neighbouring turn
--- (the turn on the ray of its neighbour), or closer to the other end than ends too close to pick.
+-- Move end i (1 or the last) to the end `to`: the ground, or track there (a node or cut is aimed
+-- at the other end), which it then is. From the pre-drag turns (held): onto the ground they stay
+-- (except a 0-turn straight whose other end still has a heading, which re-lays via initialPis so
+-- the other end never kinks); back onto the original track end within the same drag restores the
+-- exact pre-drag turns, curve budgets, and guide PVI; onto another track end the turn next to the
+-- end goes onto its ray (where it is nearest, at least MIN_LEG out), and with no turn there, or
+-- one next to the other end's heading too, the turns are laid afresh (tg_ends.initialPis). The
+-- last turn index changes with the turn count. false when it cannot go there: not an end, within
+-- MIN_GAP of its neighbouring turn (the turn on the ray of its neighbour), or closer to the other
+-- end than ends too close to pick.
 function M.moveEnd(e : Edit, i : integer, to : ends.End) : boolean
 	if not draggableEnd(e, i) then return false end
 	local first = i == 1
@@ -579,22 +586,26 @@ function M.moveEnd(e : Edit, i : integer, to : ends.End) : boolean
 	local onTrack = to.kind ~= "ground"
 	if onTrack and not ends.hasHeading(to) then return false end
 	if onTrack and ends.key(cur) == ends.key(to) then return true end
-	if not onTrack and cur.x == to.x and cur.y == to.y and cur.z == to.z then return true end
-	local held = e.held
+	if not onTrack and cur.kind == "ground" and cur.x == to.x and cur.y == to.y and cur.z == to.z then return true end
+	local held = (e.held ~= nil and e.held.first == first) and e.held or nil
+	local returningToOrigin = onTrack and held ~= nil and held.origin ~= nil and ends.key(to) == ends.key(held.origin)
 	local before = held ~= nil and held.turns or e.turns
 	local turns = copies(before)
 	local n = #turns
 	local k, j = n, n - 1 -- (the end's turn index, and its neighbour's)
 	if first then k, j = 1, 2 end
 	local q = turns[j].pos
-	if not onTrack then
-		if d2(to.x, to.y, q.x, q.y) < MIN_GAP * MIN_GAP then return false end
-		turns[k].pos = geometry.vec(to.x, to.y)
-	elseif n == 2 or (n == 3 and ends.hasHeading(other)) then
+	if returningToOrigin then
+		to = held.origin
+	elseif (not onTrack and n == 2 and ends.hasHeading(other))
+		or (onTrack and (n == 2 or (n == 3 and ends.hasHeading(other)))) then
 		local pis = ends.initialPis(first and to or other, first and other or to)
 		if pis == nil then return false end
 		turns = {}
 		for m, p in ipairs(pis) do turns[m] = { pos = p } end
+	elseif not onTrack then
+		if d2(to.x, to.y, q.x, q.y) < MIN_GAP * MIN_GAP then return false end
+		turns[k].pos = geometry.vec(to.x, to.y)
 	else
 		local t = math.max(ends.MIN_LEG, (q.x - to.x) * to.dx + (q.y - to.y) * to.dy)
 		local x, y = to.x + t * to.dx, to.y + t * to.dy
@@ -602,25 +613,36 @@ function M.moveEnd(e : Edit, i : integer, to : ends.End) : boolean
 		if d2(x, y, r.x, r.y) < MIN_GAP * MIN_GAP then return false end
 		turns[k].pos, turns[j].pos = geometry.vec(to.x, to.y), geometry.vec(x, y)
 	end
-	if not onTrack then e.held = nil
-	elseif held == nil then e.held = { first = first, turns = before, elevations = copyElevations(e.elevations), placed = e.placed } end
+	if returningToOrigin then
+		e.held = nil
+	elseif held == nil and (onTrack or cur.kind ~= "ground") then
+		held = { first = first, origin = cur.kind ~= "ground" and cur or nil,
+			turns = before, elevations = copyElevations(e.elevations), placed = e.placed }
+		e.held = held
+	elseif not onTrack and held ~= nil and held.origin == nil then
+		e.held = nil
+	end
 	if first then e.a = to else e.b = to end
 	e.turns = turns
 	bumpH(e)
-	if onTrack then
-		local els = copyElevations(e.held.elevations)
-		local g = makeGuide(e.a, e.b, first and "start" or "end", sampled(e).len, els, 0)
+	local guideKind : Guide = first and "start" or "end"
+	if returningToOrigin then
+		e.elevations = copyElevations(held.elevations)
+		e.placed = held.placed
+	elseif onTrack then
+		local els = copyElevations(e.held.elevations, guideKind)
+		local g = makeGuide(e.a, e.b, guideKind, sampled(e).len, els, 0)
 		if first then table.insert(els, 1, g) else els[#els + 1] = g end
 		e.elevations = els
 		e.placed = e.held.placed
 	elseif held ~= nil then
-		e.elevations = copyElevations(held.elevations)
+		e.elevations = copyElevations(held.elevations, held.origin ~= nil and guideKind or nil)
 		e.placed = held.placed
 	end
 	return true
 end
 
--- The dragged end is let go: where it is, it stays (on track, it is fixed like any other).
+-- The dragged end is let go: where it is, it stays (pre-drag snapshot is discarded).
 function M.dropEnd(e : Edit)
 	e.held = nil
 end

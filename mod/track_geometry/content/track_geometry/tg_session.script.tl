@@ -439,7 +439,6 @@ local function release(s : Session) : {Request}
 	local h = s.drag
 	s.drag = nil
 	if h.kind == "end" then
-		-- (dropped on track it is that end from here on, and a handle no more)
 		edits.dropEnd(e)
 		local a, b = edits.ends(e)
 		local en = h.i == 1 and a or b

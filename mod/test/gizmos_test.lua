@@ -127,25 +127,37 @@ do
 		end
 	end
 	check(ok and n == 2, "a bracket sits at the track's height at its tangent point")
-	-- a ground end stays on the ground; a track end being dragged (held) at the track's height
+	-- a ground end stays on the ground; a snapped track end sits at the track's height (both use "groundEnd" amber colour)
 	local tg = assert(E.new(vend(0, 0, 0, 100, 0), gnd(300, 200, 104)))
-	local ge = ofColor(shapes(tg), "groundEnd")[1]
-	check(ge ~= nil and near(ge.z, slope(300, 200)), "a ground end's circle stays on the ground")
+	local ges = ofColor(shapes(tg), "groundEnd")
+	check(#ges == 2 and near(ges[1].z, 100) and near(ges[2].z, slope(300, 200)),
+		"a snapped track end's circle sits at the track's height and a ground end's stays on the ground")
 	local onto = vend(500, 400, -90, 130, 0)
 	onto.kind, onto.node = "track", 1
 	assert(E.moveEnd(tg, 3, onto))
-	local held = ofColor(shapes(tg), "groundEnd")[1]
-	check(held ~= nil and near(held.z, 130), "a held track end's circle sits at the track's height")
+	local held = ofColor(shapes(tg), "groundEnd")
+	check(#held == 2 and near(held[1].z, 100) and near(held[2].z, 130),
+		"a held track end's circle sits at the track's height")
+	E.dropEnd(tg)
+	local dropped = ofColor(shapes(tg), "groundEnd")
+	check(#dropped == 2 and near(dropped[1].z, 100) and near(dropped[2].z, 130),
+		"after dropEnd, both snapped track ends render amber circles at their track heights")
+	-- hovering or dragging a snapped track end turns its circle "hot" (white)
+	local hotStart = shapes(tg, { hit = { kind = "end", i = 1 } })
+	local hotCircles = ofColor(hotStart, "hot")
+	check(#hotCircles == 1 and near(hotCircles[1].x, 0) and near(hotCircles[1].y, 0) and near(hotCircles[1].z, 100),
+		"hovering a snapped track end renders it hot at the track's height")
 end
 
--- The hot or dragged handle is "hot"; other turns their mobility; ground ends "groundEnd".
+-- The hot or dragged handle is "hot"; other turns their mobility; ends "groundEnd".
 do
 	local turn = E.turn(bg, 2)
 	local idle = shapes(bg)
 	local function roles(ss) local out = {} for _, s in ipairs(ss) do if turnRole(s) then out[#out + 1] = s.color end end return table.concat(out, " ") end
-	check(roles(idle) == "groundEnd " .. turn.mobility, "idle: the turn in its mobility colour, the ground end groundEnd: " .. roles(idle))
-	check(roles(shapes(bg, { hit = turn })) == "groundEnd hot", "the turn under the mouse is hot")
-	check(roles(shapes(bg, { drag = { kind = "end", i = 3 }, hit = turn })) == "hot " .. turn.mobility, "the dragged end is hot, over the one under the mouse")
+	check(roles(idle) == "groundEnd groundEnd " .. turn.mobility, "idle: both ends groundEnd, the turn in its mobility colour: " .. roles(idle))
+	check(roles(shapes(bg, { hit = turn })) == "groundEnd groundEnd hot", "the turn under the mouse is hot")
+	check(roles(shapes(bg, { drag = { kind = "end", i = 3 }, hit = turn })) == "groundEnd hot " .. turn.mobility, "the dragged end is hot, over the one under the mouse")
+	check(roles(shapes(bg, { drag = { kind = "end", i = 1 }, hit = turn })) == "hot groundEnd " .. turn.mobility, "the dragged track end is hot, over the one under the mouse")
 	local turnCircle = ofColor(idle, turn.mobility)[1]
 	local groundCircle = ofColor(groundShapes(bg), turn.mobility)[1]
 	check(turnCircle.r == R and near(turnCircle.x, turn.x) and near(groundCircle.z, slope(turn.x, turn.y)) and turnCircle.step == Gz.GIZMO_STEP,

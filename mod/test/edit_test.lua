@@ -264,7 +264,7 @@ local function endHandles(e)
 end
 local dg = assert(E.new(endAt(0, 0, 0), gnd(300, 200)))
 local eh = endHandles(dg)
-check(#eh == 1 and eh[1] == 3, "drag end: only the ground end is a handle")
+check(#eh == 2 and eh[1] == 1 and eh[2] == 3, "drag end: both ends are horizontal handles")
 local eHit = E.hit(dg, false, 302, 199, 10)
 check(eHit ~= nil and eHit.kind == "end" and eHit.i == 3, "drag end: a press near the ground end hits it")
 check(E.dragBracket(dg, 2, true, E.polyline(dg)[2].x - 120, 0), "drag end: set the curve's size first")
@@ -281,7 +281,6 @@ check(E.moveEnd(dg, 3, gnd(rayX + 30, 40)) and E.budget(dg, 2) == set, "drag end
 noOverlap(dg, "drag end, close to the turn")
 keepsHeadings(dg, "drag end, close to the turn")
 check(not E.moveEnd(dg, 3, gnd(rayX + 2, 1)) and dg.b.x == rayX + 30, "drag end: not onto its neighbouring turn")
-check(not E.moveEnd(dg, 1, gnd(-50, -50)) and dg.a.x == 0, "drag end: a track end stays")
 -- dropped on track, a dragged ground end becomes that end: the path arrives along its heading
 local nextNode = 100
 local function trackAt(x, y, deg)
@@ -293,14 +292,14 @@ end
 local onto = trackAt(500, 300, -90)
 check(E.moveEnd(dg, 3, onto) and dg.b == onto and E.polyline(dg)[#E.polyline(dg)].x == 500, "drop on track: the end is that track end")
 joinsSmoothly(dg, "drop on track")
-check(#endHandles(dg) == 1 and E.moveEnd(dg, #E.polyline(dg), gnd(450, 380, 7)) and dg.b.kind == "ground"
+check(#endHandles(dg) == 2 and E.moveEnd(dg, #E.polyline(dg), gnd(450, 380, 7)) and dg.b.kind == "ground"
 	and #E.polyline(dg) == 3 and E.polyline(dg)[2].x == rayX and E.budget(dg, 2) == set,
 	"drop on track: until let go it moves on, and back on the ground the turns are as they were")
 check(E.moveEnd(dg, 3, onto) and not E.moveEnd(dg, #E.polyline(dg), trackAt(30, 0, 0)) and dg.b == onto,
 	"drop on track: not onto track too close to the other end")
 E.dropEnd(dg)
-check(#endHandles(dg) == 0 and not E.moveEnd(dg, #E.polyline(dg), gnd(450, 380)) and dg.b == onto,
-	"drop on track: let go, it is fixed like any other track end")
+check(#endHandles(dg) == 2 and dg.b == onto,
+	"drop on track: let go, it stays at that track end and remains a horizontal handle")
 local dgg = assert(E.new(gnd(0, 0), gnd(600, 0)))
 check(#endHandles(dgg) == 2 and E.moveEnd(dgg, 1, gnd(-100, 200)) and dgg.a.x == -100 and E.polyline(dgg)[1].y == 200,
 	"drag end: ground to ground, both ends move")
@@ -986,5 +985,159 @@ end)()
 	check(rBefore ~= nil and rAfter ~= nil and rAfter < rBefore and math.abs(rAfter - wantAfter) < 1e-2,
 		string.format("curve speed: resizing curve updates vertical radius (%.1f -> %.1f, want %.1f)",
 			rBefore or -1, rAfter or -1, wantAfter))
+end)()
+
+-- Unsnappable track ends: both Start and End expose horizontal handles for all end kinds
+-- (ground, free track end, node, split) and hit-test at the track's height; vertical mode stays fixed.
+;(function()
+	local Ends = H.mod("tg_ends")
+	local trackA = Ends.trackEnd(10, 0, 0, 120, 1, 0, 0.01)
+	local nodeB = Ends.aim(Ends.nodeEnd(20, 600, 200, 130,
+		{ { dx = 1, dy = 0, grade = 0 }, { dx = -1, dy = 0, grade = 0 } }), 0, 0)
+	local pc = { edge = 30, node0 = 31, node1 = 32,
+		p0 = { x = 0, y = 400, z = 125 }, t0 = { x = 600, y = 0, z = 0 },
+		p1 = { x = 600, y = 400, z = 125 }, t1 = { x = 600, y = 0, z = 0 } }
+	local splitB = Ends.aim(Ends.splitEnd(pc, 0.5), 0, 0)
+
+	for _, case in ipairs({
+		{ name = "track-to-node", a = trackA, b = nodeB },
+		{ name = "track-to-split", a = trackA, b = splitB },
+		{ name = "ground-to-track", a = gnd(500, 300, 100), b = trackA },
+	}) do
+		local ed = assert(E.new(case.a, case.b))
+		local eh = endHandles(ed)
+		local last = #E.polyline(ed)
+		check(#eh == 2 and eh[1] == 1 and eh[2] == last,
+			"unsnap handles (" .. case.name .. "): both Start and End are horizontal handles")
+		-- vertical mode still treats non-ground ends as fixed
+		local pts = E.points(ed)
+		if case.a.kind ~= "ground" then
+			check(not pts[1].slides and not pts[1].liftable,
+				"unsnap handles (" .. case.name .. "): Start stays fixed in vertical mode")
+			local vh = E.hit(ed, true, case.a.x, case.a.y, 10)
+			check(vh == nil or vh.kind ~= "end",
+				"unsnap handles (" .. case.name .. "): Start is not picked as an end in vertical mode")
+		end
+		if case.b.kind ~= "ground" then
+			check(not pts[#pts].slides and not pts[#pts].liftable,
+				"unsnap handles (" .. case.name .. "): End stays fixed in vertical mode")
+			local vh = E.hit(ed, true, case.b.x, case.b.y, 10)
+			check(vh == nil or vh.kind ~= "end",
+				"unsnap handles (" .. case.name .. "): End is not picked as an end in vertical mode")
+		end
+	end
+
+	-- 3D ray hit-testing hits a snapped track end at its track height (120 m), not ground (100 m)
+	local elevated = assert(E.new(trackA, nodeB))
+	-- Ray from eye (0, -200, 220) passing through (0, 0, 120) hits ground (z=100) at (0, 40, 100)
+	local rayAtTrack = { ex = 0, ey = -200, ez = 220, gx = 0, gy = 40, gz = 100 }
+	local hRay = E.hit(elevated, false, rayAtTrack.gx, rayAtTrack.gy, 10, rayAtTrack)
+	check(hRay ~= nil and hRay.kind == "end" and hRay.i == 1,
+		"unsnap handles: 3D ray through elevated track end at track height hits Start")
+
+	-- Unsnapping onto ground preserves horizontal turns & curve budgets (adjacent ray turn becomes free),
+	-- and removes that end's guide PVI while keeping free elevation points and the other end's guide PVI.
+	local sCurve = assert(E.new(
+		Ends.trackEnd(41, 0, 0, 10, 1, 0, 0.02),
+		Ends.trackEnd(42, 600, 300, 20, -1, 0, -0.01)))
+	-- s-curve has 2 turns: turn 2 on Start's ray, turn 3 on End's ray
+	check(E.turnCount(sCurve) == 2 and mobility(sCurve, 2) == "ray" and mobility(sCurve, 3) == "ray",
+		"unsnap s-curve: starts with 2 ray turns")
+	assert(E.dragBracket(sCurve, 2, true, E.polyline(sCurve)[2].x - 80, 0))
+	assert(E.dragBracket(sCurve, 3, false, E.polyline(sCurve)[3].x + 70, 300))
+	local b2, b3 = E.budget(sCurve, 2), E.budget(sCurve, 3)
+	local p2, p3 = E.polyline(sCurve)[2], E.polyline(sCurve)[3]
+	-- add a free elevation point between the two guide PVIs
+	local freeIdx = assert(E.insertElevation(sCurve, length(sCurve) * 0.5))
+	assert(E.setHeight(sCurve, freeIdx, 18.5))
+	local ptsBefore = E.points(sCurve)
+	check(#ptsBefore == 5 and ptsBefore[2].guide and not ptsBefore[3].guide and ptsBefore[4].guide,
+		"unsnap s-curve: starts with Start, start guide, free point, end guide, End")
+
+	check(E.moveEnd(sCurve, 1, gnd(-80, -40, 12)), "unsnap s-curve: Start unsnaps onto open ground")
+	check(sCurve.a.kind == "ground" and sCurve.a.x == -80 and sCurve.a.y == -40 and sCurve.a.z == 12,
+		"unsnap s-curve: Start is now ground at terrain height")
+	local pl = E.polyline(sCurve)
+	check(E.turnCount(sCurve) == 2
+		and math.abs(pl[2].x - p2.x) + math.abs(pl[2].y - p2.y) < 1e-9
+		and math.abs(pl[3].x - p3.x) + math.abs(pl[3].y - p3.y) < 1e-9
+		and E.budget(sCurve, 2) == b2 and E.budget(sCurve, 3) == b3
+		and mobility(sCurve, 2) == "free" and mobility(sCurve, 3) == "ray",
+		"unsnap s-curve: turns and budgets preserved, adjacent turn becomes free, other stays ray")
+	keepsHeadings(sCurve, "unsnap s-curve")
+	local ptsAfter = E.points(sCurve)
+	check(#ptsAfter == 4
+		and not ptsAfter[2].guide and math.abs(ptsAfter[2].z - 18.5) < 1e-9
+		and ptsAfter[3].guide,
+		"unsnap s-curve: start guide PVI removed; free point and end guide PVI kept")
+	-- also unsnap End onto ground (after dropping Start)
+	E.dropEnd(sCurve)
+	check(E.moveEnd(sCurve, 4, gnd(680, 340, 22)), "unsnap s-curve: End unsnaps onto open ground")
+	local ptsBoth = E.points(sCurve)
+	check(sCurve.b.kind == "ground" and mobility(sCurve, 3) == "free"
+		and E.budget(sCurve, 2) == b2 and E.budget(sCurve, 3) == b3
+		and #ptsBoth == 3 and not ptsBoth[2].guide and math.abs(ptsBoth[2].z - 18.5) < 1e-9,
+		"unsnap s-curve: End guide PVI removed; free point and turns/budgets intact")
+
+	-- 0-turn straight between two facing track ends: unsnapping one end onto open ground re-lays
+	-- via initialPis so the other track end never kinks.
+	local straight = assert(E.new(
+		Ends.trackEnd(51, 0, 0, 10, 1, 0, 0),
+		Ends.trackEnd(52, 600, 0, 10, -1, 0, 0)))
+	check(E.turnCount(straight) == 0, "unsnap straight: starts with 0 turns")
+	check(E.moveEnd(straight, 2, gnd(500, 200, 15)), "unsnap straight: End unsnaps onto off-axis ground")
+	check(straight.b.kind == "ground" and E.turnCount(straight) == 1 and mobility(straight, 2) == "ray",
+		"unsnap straight: re-lays with 1 ray turn on Start's ray")
+	keepsHeadings(straight, "unsnap straight (End)")
+	-- also test unsnapping Start of a 0-turn straight
+	local straight2 = assert(E.new(
+		Ends.trackEnd(53, 0, 0, 10, 1, 0, 0),
+		Ends.trackEnd(54, 600, 0, 10, -1, 0, 0)))
+	check(E.moveEnd(straight2, 1, gnd(100, -180, 12)), "unsnap straight: Start unsnaps onto off-axis ground")
+	check(straight2.a.kind == "ground" and E.turnCount(straight2) == 1 and mobility(straight2, 2) == "ray",
+		"unsnap straight: re-lays with 1 ray turn on End's ray")
+	keepsHeadings(straight2, "unsnap straight (Start)")
+
+	-- Pulling an end off its original track onto ground and back onto that same track end within
+	-- the same drag restores the exact pre-drag turns, curve budgets, and guide PVI.
+	local origA = Ends.trackEnd(61, 0, 0, 10, 1, 0, 0.02)
+	local origB = Ends.trackEnd(62, 400, 300, 15, 0, -1, -0.01)
+	local corner = assert(E.new(origA, origB)) -- 1-turn corner (n == 3, both headed)
+	check(E.turnCount(corner) == 1, "unsnap return: starts as 1-turn corner")
+	assert(E.dragBracket(corner, 2, true, E.polyline(corner)[2].x - 90, 0))
+	local cornerBudget = E.budget(corner, 2)
+	local cornerTurn = E.polyline(corner)[2]
+	-- slide Start's guide PVI to a custom non-default chainage
+	local okSlide = E.movePoint(corner, 2, 75, 0, 1.0)
+	check(okSlide, "unsnap return: slid start guide PVI to custom chainage")
+	local customGuideS = E.points(corner)[2].s
+	local customGuideZ = E.points(corner)[2].z
+	-- pull Start off onto open ground, then move across ground, then back onto origA
+	assert(E.moveEnd(corner, 1, gnd(-60, -30, 8)))
+	assert(E.moveEnd(corner, 1, gnd(-120, -60, 7)))
+	check(corner.a.kind == "ground" and #E.points(corner) == 3, "unsnap return: on ground, start guide PVI is gone")
+	check(E.moveEnd(corner, 1, origA), "unsnap return: dragging back onto original track end succeeds")
+	local plBack = E.polyline(corner)
+	local ptsBack = E.points(corner)
+	check(corner.a.node == 61 and E.turnCount(corner) == 1
+		and math.abs(plBack[2].x - cornerTurn.x) + math.abs(plBack[2].y - cornerTurn.y) < 1e-9
+		and E.budget(corner, 2) == cornerBudget,
+		"unsnap return: restores exact pre-drag turn and curve budget")
+	check(#ptsBack == 4 and ptsBack[2].guide
+		and math.abs(ptsBack[2].s - customGuideS) < 1e-6
+		and math.abs(ptsBack[2].z - customGuideZ) < 1e-6,
+		"unsnap return: restores exact pre-drag guide PVI position and height")
+
+	-- Also test returning to original track end from a 0-turn straight (turn count goes 0 -> 1 -> 0)
+	local stOrigB = Ends.trackEnd(64, 600, 0, 10, -1, 0, 0)
+	local stRet = assert(E.new(Ends.trackEnd(63, 0, 0, 10, 1, 0, 0), stOrigB))
+	assert(E.movePoint(stRet, 3, 490, 0, 1.0)) -- custom end guide PVI
+	local stGuideS = E.points(stRet)[3].s
+	assert(E.moveEnd(stRet, 2, gnd(500, 200, 12)))
+	check(E.turnCount(stRet) == 1, "unsnap return straight: off-axis ground has 1 turn")
+	check(E.moveEnd(stRet, 3, stOrigB), "unsnap return straight: back onto original track end succeeds")
+	check(E.turnCount(stRet) == 0 and stRet.b.node == 64
+		and #E.points(stRet) == 4 and math.abs(E.points(stRet)[3].s - stGuideS) < 1e-6,
+		"unsnap return straight: restores 0-turn straight and original guide PVI")
 end)()
 H.done()

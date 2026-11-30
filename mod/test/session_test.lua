@@ -209,10 +209,10 @@ moveTo(t, 400, 530)
 check(to(t).node == 7 and to(t).dy == -1, "drop on track: within SNAP of a free end, it is that end")
 letGo(t)
 moveTo(t, 431, 541)
-check(t.s.drag == nil and to(t).node == 7 and (t.s.hit == nil or t.s.hit.kind ~= "end"),
-	"drop on track: let go, it is that end and a handle no more")
+check(t.s.drag == nil and to(t).node == 7 and t.s.hit ~= nil and t.s.hit.kind == "end",
+	"drop on track: let go, it stays on that end and remains a draggable handle")
 press(t)
-check(t.s.drag == nil or t.s.drag.kind ~= "end", "drop on track: a press on it grabs it no more")
+check(t.s.drag ~= nil and t.s.drag.kind == "end", "drop on track: a press on it grabs it again")
 letGo(t)
 t.free[7] = false
 tick(t)
@@ -242,10 +242,62 @@ check(t.s.drag == nil and to(t).kind == "node" and not E.moveEnd(t.s.edit, 3, En
 
 t = editing(endA, Ends.groundEnd(300, 200, 0))
 moveTo(t, 3, 2)
-check(t.s.hit == nil or t.s.hit.kind ~= "end", "drag end: a track end is no handle")
+check(t.s.hit ~= nil and t.s.hit.kind == "end" and t.s.hit.i == 1, "drag end: a snapped track end is a horizontal handle")
 press(t)
-check(t.s.drag == nil or t.s.drag.kind ~= "end", "drag end: a press on a track end does not grab it")
+check(t.s.drag ~= nil and t.s.drag.kind == "end" and t.s.drag.i == 1, "drag end: a press on a snapped track end grabs it")
+-- staying within SNAP (40 m) keeps it snapped to endA
+moveTo(t, 25, 10)
+check(from(t).kind == "track" and from(t).node == endA.node, "unsnap session: within 40 m stays snapped to original free track end")
+-- moving past SNAP (40 m) unsnaps onto open ground at terrain height
+t.groundZ = 14
+moveTo(t, -60, -30)
+check(from(t).kind == "ground" and from(t).x == -60 and from(t).y == -30 and from(t).z == 14,
+	"unsnap session: past 40 m unsnaps onto open ground at terrain height")
+-- dragging back within 40 m of endA in the same drag restores the original track end and guide PVI
+moveTo(t, 10, 5)
+check(from(t).kind == "track" and from(t).node == endA.node and #E.points(t.s.edit) == 3 and E.points(t.s.edit)[2].guide,
+	"unsnap session: dragging back onto original track end restores it and its guide PVI")
+-- dragging past 40 m again and releasing commits on ground
+t.groundZ = 9
+moveTo(t, -70, -40)
 letGo(t)
+check(t.s.drag == nil and from(t).kind == "ground" and from(t).z == 9 and #E.points(t.s.edit) == 2,
+	"unsnap session: releasing on ground commits the unsnapped ground end without its guide PVI")
+
+-- unsnapping a snapped node end past its snap radius onto open ground
+do
+	local nd = Ends.nodeEnd(88, 0, 0, 5, { { dx = 1, dy = 0, grade = 0 }, { dx = -1, dy = 0, grade = 0 } })
+	t = editing(nd, Ends.groundEnd(600, 200, 0))
+	t.groundZ = 11
+	moveTo(t, 2, 1); press(t)
+	check(t.s.drag ~= nil and t.s.drag.kind == "end" and t.s.drag.i == 1, "unsnap node: grabs node end in horizontal mode")
+	moveTo(t, -80, -20) -- past node snap radius (5-50 m)
+	check(from(t).kind == "ground" and from(t).x == -80 and from(t).y == -20 and from(t).z == 11,
+		"unsnap node: dragging past snap radius unsnaps onto open ground at terrain height")
+	letGo(t)
+end
+
+-- unsnapping a snapped split (cut) end past its piece snap radius onto open ground
+do
+	local pc = { edge = 91, node0 = 92, node1 = 93,
+		p0 = { x = -1000, y = 300, z = 4 }, t0 = { x = 2000, y = 0, z = 0 },
+		p1 = { x = 1000, y = 300, z = 4 }, t1 = { x = 2000, y = 0, z = 0 } }
+	t = newTool()
+	t.piece = pc
+	moveTo(t, 100, 302); click(t) -- pick split start at (100, 300)
+	t.piece = nil
+	moveTo(t, 700, 550); click(t) -- pick ground end
+	check(t.s.phase == "done" and from(t).kind == "split", "unsnap split: starts on cut")
+	t.piece = pc
+	t.groundZ = 7
+	moveTo(t, 101, 301); press(t)
+	check(t.s.drag ~= nil and t.s.drag.kind == "end" and t.s.drag.i == 1, "unsnap split: grabs split end in horizontal mode")
+	t.piece = nil -- mouse moved past piece snap radius
+	moveTo(t, 60, 240)
+	check(from(t).kind == "ground" and from(t).x == 60 and from(t).y == 240 and from(t).z == 7,
+		"unsnap split: dragging past piece snap radius unsnaps onto open ground at terrain height")
+	letGo(t)
+end
 
 ------------------------------------------------------------------ editing the horizontal alignment
 t = editing()
@@ -836,7 +888,7 @@ check(t.s.phase == "done" and from(t).node == 1 and from(t).dx == 1 and t.s.edit
 moveTo(t, -600, 100)
 local ea = (E.ends(t.s.edit))
 check(from(t).dx == 1 and ea.dx == 1 and ea.node == 1, "node: locked once editing, the mouse moves it no more")
-check(not E.moveEnd(t.s.edit, 1, Ends.groundEnd(0, 0, 0)) and not E.points(t.s.edit)[1].liftable, "node: a node end neither moves nor lifts")
+check(not E.points(t.s.edit)[1].liftable and not E.points(t.s.edit)[1].slides, "node: a node end stays fixed in vertical mode")
 -- a node as the second end: aimed at the start
 t = newTool(endA, nodeB)
 moveTo(t, 3, 3); click(t)
