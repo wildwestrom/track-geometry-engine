@@ -30,10 +30,11 @@ local cases = {
 	{ "diagonal corner", endAt(100, -50, 45), endAt(-200, 600, 0), "corner", 1 },
 	{ "parallel, offset", endAt(0, 0, 0), endAt(600, 100, 180), "s-curve", 2 },
 	{ "rays meet behind", endAt(0, 0, 0), endAt(400, 300, 90), "s-curve", 2 },
-	{ "rays meet over 1 km out", endAt(0, 0, 0), endAt(100, 300, -10), "s-curve", 2 },
+	{ "rays meet 1.8 km out", endAt(0, 0, 0), endAt(100, 300, -10), "corner", 1 },
+	{ "rays meet over 3 km out", endAt(0, 0, 0), endAt(100, 300, -5), "s-curve", 2 },
 	{ "rays meet under MIN_LEG out", endAt(0, 0, 0), endAt(10, 300, -90), "s-curve", 2 },
-	{ "over 800 m apart", endAt(0, 0, 0), endAt(900, 100, 180), "long s-curve", 3 },
-	{ "over 800 m apart, rays meet ahead", endAt(0, 0, 0), endAt(700, 500, -90), "long s-curve", 3 },
+	{ "over 800 m apart", endAt(0, 0, 0), endAt(900, 100, 180), "s-curve", 2 },
+	{ "over 800 m apart, rays meet ahead", endAt(0, 0, 0), endAt(700, 500, -90), "corner", 1 },
 }
 
 for _, c in ipairs(cases) do
@@ -69,8 +70,8 @@ end
 -- One turn: where the rays meet, next to both ends.
 local pc = E.initialPis(endAt(0, 0, 0), endAt(500, 400, -90))
 check(d(pc[2], 500, 0) < 1e-9, "corner: the turn is where the rays meet")
-local pd = E.initialPis(endAt(0, 0, 0), endAt(500, 50, math.deg(atan2(-50, 480))))
-check(#pd == 3 and d(pd[2], 980, 0) < 1e-6, "corner: rays meeting 980 m from an end still make one turn")
+local pd = E.initialPis(endAt(0, 0, 0), endAt(1500, 50, math.deg(atan2(-50, 1450))))
+check(#pd == 3 and d(pd[2], 2950, 0) < 1e-6, "corner: rays meeting 2950 m from an end still make one turn")
 pd = E.initialPis(endAt(0, 0, 0), endAt(21, 300, -90))
 check(#pd == 3, "corner: rays meeting just over MIN_LEG out make one turn")
 
@@ -82,16 +83,19 @@ a, b = endAt(0, 0, 0), endAt(60, 20, 180)
 local short = math.sqrt(60 ^ 2 + 20 ^ 2)
 ps = E.initialPis(a, b)
 check(onRay(ps[2], a, short / 3) and onRay(ps[3], b, short / 3), "short s-curve: each turn a third of the distance out")
-a, b = endAt(0, 0, 0), endAt(100, 300, -10)
+a, b = endAt(0, 0, 0), endAt(100, 300, -5)
 ps = E.initialPis(a, b)
 local third = math.sqrt(100 ^ 2 + 300 ^ 2) / 3
-check(onRay(ps[2], a, third) and onRay(ps[3], b, third), "rays meeting over 1 km out: two turns on the rays")
+check(onRay(ps[2], a, third) and onRay(ps[3], b, third), "rays meeting over 3 km out: two turns on the rays")
 
--- Three turns: a lead LEAD out on each ray and a free turn halfway between them.
+-- Far-apart ends: corner when rays meet within reach, else two-turn s-curve (no automatic midpoint).
 a, b = endAt(0, 0, 0), endAt(700, 500, -90)
 local pl = E.initialPis(a, b)
-check(onRay(pl[2], a, E.LEAD) and onRay(pl[4], b, E.LEAD), "long: a lead LEAD out on each ray")
-check(d(pl[3], 450, 150) < 1e-9, "long: the middle turn is halfway between the leads, not where the rays meet")
+check(#pl == 3 and d(pl[2], 700, 0) < 1e-9, "far corner: one turn where the rays meet")
+a, b = endAt(0, 0, 0), endAt(900, 100, 180)
+pl = E.initialPis(a, b)
+check(#pl == 4 and onRay(pl[2], a, E.LEAD) and onRay(pl[3], b, E.LEAD),
+	"far s-curve: two turns, LEAD out on each ray, no automatic midpoint")
 
 local pis, why = E.initialPis(endAt(0, 0, 0), endAt(30, 0, 180))
 check(pis == nil and why ~= nil, "ends 30 m apart refused: " .. tostring(why))
@@ -122,6 +126,7 @@ end
 arcCase("track to ground", endAt(0, 0, 0), 300, 200, true)
 arcCase("ground to track", endAt(500, 100, 90), 200, 400, false)
 arcCase("ground dead ahead", endAt(0, 0, 0), 300, 0, true)
+arcCase("ground far beside within 3 km", endAt(0, 0, 0), 900, 1400, true)
 -- The ground end behind or beside the ray (no such turn, or one closer than MIN_LEG or further
 -- than MAX_REACH): the turn goes min(LEAD, dist/3) out on the ray.
 local function leadCase(name, h, gx, gy)
@@ -132,7 +137,7 @@ local function leadCase(name, h, gx, gy)
 end
 leadCase("ground behind", endAt(0, 0, 0), -300, 50)
 leadCase("ground beside", endAt(0, 0, 0), 0, 300)
-leadCase("ground far beside", endAt(0, 0, 0), 900, 1400) -- (the turn would be 1.5 km out)
+leadCase("ground far beside over 3 km", endAt(0, 0, 0), 900, 2400) -- (the turn would be 3.65 km out)
 local close, cwhy = E.initialPis(endAt(0, 0, 0), ground(30, 10))
 check(close == nil and cwhy ~= nil, "a ground end 32 m from a track end refused: " .. tostring(cwhy))
 close, cwhy = E.initialPis(ground(0, 0), ground(0, 39))

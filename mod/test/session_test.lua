@@ -397,7 +397,9 @@ do
 end
 
 ------------------------------------------------------------------ editing the horizontal alignment
-t = editing()
+-- Parallel offset ends give a 2-turn s-curve whose longest leg is the middle leg, so adding a turn
+-- there creates a free turn that moves freely and can be right-click removed.
+t = editing(endA, Ends.trackEnd(2, 1000, 100, 0, -1, 0, 0))
 local e = t.s.edit
 local turns, rev = E.turnCount(e), e.rev
 local lx, ly = onLeg(e)
@@ -559,7 +561,7 @@ local function lookAlong(x, y)
 	t.w.ray = { ex = x - 30, ey = y + 0.0, ez = 300, gx = x + 10.0, gy = y + 0.0, gz = -100 }
 	moveTo(t, x + 10, y)
 end
-check(E.polyline(e)[2].x == 200 and E.polyline(e)[2].y == 0, "raised legs: the first leg runs along y = 0, to x = 200")
+check(E.polyline(e)[2].x == 1500 and E.polyline(e)[2].y == 0, "raised legs: the first leg runs along y = 0, to x = 1500")
 lookAlong(100, 0)
 check(t.s.hit ~= nil and t.s.hit.kind == "leg" and t.s.hit.i == 1, "raised legs: the first leg is under the mouse along the ray")
 check(press(t) == true and math.abs(E.polyline(e)[2].x - 100) < 1e-6,
@@ -810,10 +812,10 @@ local function says(line, what) return line ~= nil and line:find(what, 1, true) 
 -- A corner: one turn where the ends' rays meet, fixed until a turn is added.
 local cornerB = { kind = "track", node = 2, x = 500, y = 400, dx = 0, dy = -1, z = 0, grade = 0 }
 -- The edit for trying a turn of mobility mob: the corner for a fixed one, the corner with one turn
--- added for ray turns, the s-curve (three turns) for a free one.
+-- added for ray turns, and with two turns added for a free one.
 local function withTurns(mob)
-	local t = editing(endA, mob ~= "free" and cornerB or nil)
-	for _ = 1, (mob == "ray" and 1 or 0) do
+	local t = editing(endA, cornerB)
+	for _ = 1, (mob == "free" and 2 or mob == "ray" and 1 or 0) do
 		local x, y = onLeg(t.s.edit); moveTo(t, x, y); click(t)
 	end
 	return t

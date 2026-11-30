@@ -42,15 +42,18 @@ local function noOverlap(e, what)
 	check(ok, what .. ": no curves overlap")
 end
 
--- long s-curve: a lead turn next to each end, sliding on its ray, and a free turn between them
+-- far s-curve: a lead turn next to each end, sliding on its ray (no automatic midpoint)
 local e = E.new(endAt(0, 0, 0), endAt(1000, 100, 180))
-check(E.turnCount(e) == 3 and mobility(e, 2) == "ray" and mobility(e, 3) == "free" and mobility(e, 4) == "ray",
-	"long s-curve: the leads slide on rays, the middle turn is free")
+check(E.turnCount(e) == 2 and mobility(e, 2) == "ray" and mobility(e, 3) == "ray",
+	"far s-curve: two lead turns on rays, no automatic midpoint")
+check(E.insertOnLeg(e, 2, 500, 50) == 3 and E.turnCount(e) == 3
+	and mobility(e, 2) == "ray" and mobility(e, 3) == "free" and mobility(e, 4) == "ray",
+	"far s-curve + inserted turn: the leads slide on rays, the middle turn is free")
 check(E.movePi(e, 2, 150, 80) and math.abs(E.polyline(e)[2].y) < 1e-12 and math.abs(E.polyline(e)[2].x - 150) < 1e-9,
-	"long s-curve: a lead moves only along its end's ray")
-joinsSmoothly(e, "long s-curve after sliding")
+	"far s-curve: a lead moves only along its end's ray")
+joinsSmoothly(e, "far s-curve after sliding")
 local ok = E.removePi(e, 2)
-check(not ok and E.turnCount(e) == 3, "long s-curve: a turn next to an end cannot be removed")
+check(not ok and E.turnCount(e) == 3, "far s-curve: a turn next to an end cannot be removed")
 check(E.movePi(e, 3, 420, -150) and E.polyline(e)[3].x == 420 and E.polyline(e)[3].y == -150, "a free turn moves anywhere")
 noOverlap(e, "after moving the middle turn")
 joinsSmoothly(e, "after moving the middle turn")

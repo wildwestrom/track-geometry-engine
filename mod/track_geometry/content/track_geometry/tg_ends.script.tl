@@ -6,9 +6,8 @@
 -- at it). An existing node with track through it (or a junction) has a direction for each piece
 -- there, in either sense; aimed at the other end, it takes the one pointing most toward it (as a
 -- switch diverges) and is then laid like a free track end. A layout uses only as many turns as
--- the ends' geometry needs (initialPis): none, one where the rays meet, one on each end's ray, or
--- (ends far apart) a lead on each ray and a free turn between; with one ground end, one turn on
--- the other end's ray.
+-- the ends' geometry needs (initialPis): none, one where the rays meet, or one on each end's ray;
+-- with one ground end, one turn on the other end's ray.
 -- Also what the mouse picks (snap): a free end or node tg_world finds near it, else the ground
 -- there.
 -- No game API here, so test/ends_test.lua runs it outside the game.
@@ -119,13 +118,11 @@ local M : Ends = {}
 
 -- Shortest leg from an end to its PI (m).
 M.MIN_LEG = 20.0
--- Furthest the rays may meet from an end for a "corner" (m). Rays that meet further away (nearly
--- parallel) make an "s-curve".
-local MAX_REACH = 1000.0
+-- Furthest a turn may sit along a ray for a "corner" or track-to-ground "arc" (m). Beyond this
+-- (nearly parallel rays, or a ground end far beside), the layout falls back to ray leads.
+local MAX_REACH = 3000.0
 -- How far out of each end its lead PI goes (m), when the room allows.
 M.LEAD = 200.0
--- Ends further apart than this (m) get the "long s-curve" layout, unless they are in line.
-local FAR = 800.0
 -- Float noise: ends this close to one line are exactly in line. The game keeps positions and
 -- tangents in single precision: two ends of one straight line came out 1.4e-7 rad and 0.086 mm
 -- apart, and a position on an 8 km map is only good to about 0.5 mm. Anything more is a kink a
@@ -418,9 +415,6 @@ end
 --   "arc", "turn on the ray", "switch": one ground end (towardGround).
 -- Between two ends with headings, in order:
 --   "straight"    : b exactly in line ahead of a, facing it (no turns);
---   "long s-curve": the ends more than FAR apart: a lead LEAD out on each end's ray and a free
---                   turn halfway between the leads, so the path does not run off towards a far
---                   meeting point (three turns);
 --   "corner"      : the rays meet ahead of both ends, MIN_LEG to MAX_REACH from each: one turn
 --                   there, next to both ends, so it is fixed until another is added;
 --   "s-curve"     : else one turn on each end's ray, min(LEAD, a third of the distance) out.
@@ -451,10 +445,6 @@ function M.initialPis(a : End, b : End) : {geometry.Vec}, string
 	end
 	local capA = isSwitch(a) and (switchLead(a, b.x, b.y) or math.huge) or math.huge
 	local capB = isSwitch(b) and (switchLead(b, a.x, a.y) or math.huge) or math.huge
-	if dist > FAR then
-		local la, lb = out(a, math.min(M.LEAD, capA)), out(b, math.min(M.LEAD, capB))
-		return { pa, la, geometry.vec((la.x + lb.x) / 2, (la.y + lb.y) / 2), lb, pb }, "long s-curve"
-	end
 	if cross ~= 0 then
 		local s = (ex * b.dy - ey * b.dx) / cross
 		local t = (a.dy * ex - a.dx * ey) / cross
