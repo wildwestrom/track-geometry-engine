@@ -47,7 +47,17 @@
             libxkbcommon
 
             # Lua and Teal
-            (lua.withPackages (ps: [
+            ((lua.override {
+              packageOverrides = _final: prev: {
+                # Lua 5.5 makes `for` control variables const; tl 0.24.8 reassigns `entry`.
+                tl = prev.tl.overrideAttrs (old: {
+                  postPatch = (old.postPatch or "") + ''
+                    substituteInPlace tl \
+                      --replace-fail 'entry = entry:gsub("%.", "%%.")' 'local entry = entry:gsub("%.", "%%.")'
+                  '';
+                });
+              };
+            }).withPackages (ps: [
               ps.tl
               ps.teal-language-server
               ps.luacheck

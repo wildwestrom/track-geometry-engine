@@ -20,10 +20,10 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1780145889,
-        "narHash": "sha256-md0zn0RnwNvPyASas1yG5YUuwQ4ALA6ucL50l0DvqCo=",
-        "path": "/nix/store/pjjmnrgwbqhd6aspsbry23rc4nkc8w50-source",
-        "rev": "8c50a710ddca43d7a530fb805ad55bde8d0141c5",
+        "lastModified": 1796208495,
+        "narHash": "sha256-G8xrdE/SekvMGFcFUBT6yRhWtfuewfq9tCb70HiSy3k=",
+        "path": "/nix/store/20f0xzpzcavf2jd768lkr8w958c1bykc-source",
+        "rev": "ddb397fda8b255035d717e1d2b9170f57a8edfc7",
         "type": "path"
       },
       "original": {

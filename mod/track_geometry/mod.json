@@ -1,6 +1,6 @@
 {
 	"modId": "track_geometry_tool",
-	"revision": 1,
+	"revision": 2,
 	"severityAdd": "None",
 	"severityRemove": "None",
 	"visible": true,
